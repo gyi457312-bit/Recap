@@ -1,0 +1,6 @@
+{
+  "name": "MyaRecap",
+  "description": "Free Myanmar AI video recap, subtitle translator, voice studio, cover maker, and local video editor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
