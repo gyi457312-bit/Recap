@@ -451,7 +451,7 @@ class StudioAiRepository : AiRepository {
     override suspend fun testFreeServers(): List<FreeServerCheckResult> = coroutineScope {
         val myMemory = async(Dispatchers.IO) {
             val start = System.currentTimeMillis()
-            val out = tryMyMemoryTranslate("hello", "en")
+            val out = tryMyMemoryTranslate("How are you today?", "en")
             val ms = System.currentTimeMillis() - start
             if (!out.isNullOrBlank()) {
                 FreeServerCheckResult("MyMemory API (Translate)", true, "OK → $out", ms)
@@ -517,7 +517,8 @@ class StudioAiRepository : AiRepository {
                     .orEmpty()
                 if (translated.isBlank() ||
                     translated.contains("MYMEMORY WARNING", ignoreCase = true) ||
-                    translated.contains("INVALID LANGUAGE PAIR", ignoreCase = true)
+                    translated.contains("INVALID LANGUAGE PAIR", ignoreCase = true) ||
+                    !looksCleanMyanmarOrText(translated)
                 ) null else translated
             }
         } catch (_: Exception) {
@@ -666,6 +667,24 @@ class StudioAiRepository : AiRepository {
 
     private fun containsMyanmar(text: String): Boolean =
         text.any { it in '\u1000'..'\u109F' }
+
+    /**
+     * Rejects broken crowd-sourced strings starting with invalid Myanmar combining marks
+     * or containing garbled repeated subjoined glyphs (e.g. "ၧ္ဋ္ဋ္ဋ္ကား").
+     */
+    private fun looksCleanMyanmarOrText(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        val first = trimmed.first()
+        if (first in listOf('\u102B', '\u102C', '\u102D', '\u102E', '\u102F', '\u1030', '\u1032', '\u1036', '\u1037', '\u1038', '\u1039', '\u103A')) {
+            return false
+        }
+        // Reject corrupted Shan/Mon extended glyph junk from bad translation memory entries
+        if (trimmed.contains('\u1067') && trimmed.contains('\u1039')) return false
+        val viramaCount = trimmed.count { it == '\u1039' }
+        if (viramaCount >= 3 && viramaCount * 3 >= trimmed.length) return false
+        return true
+    }
 
     private fun splitCaptionAndTags(reply: String): Pair<String, String> {
         val parts = reply.split("---")

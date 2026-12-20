@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AiSettings
 import com.example.data.model.SubtitleSegment
+import com.example.media.BurmeseVoiceOption
 import com.example.media.MediaEngine
 import com.example.media.SrtUtils
 import com.example.media.TtsVoiceEngine
@@ -111,6 +112,8 @@ fun VoiceStudioScreen(
     BackHandler { ttsEngine.stop(); onBack() }
     val context = LocalContext.current
     val isSpeaking by ttsEngine.isSpeaking.collectAsState()
+    val isSynthesizing by ttsEngine.isSynthesizing.collectAsState()
+    val selectedVoice by ttsEngine.selectedVoice.collectAsState()
     val statusMsg by ttsEngine.statusMessage.collectAsState()
     val hasBurmese by ttsEngine.hasBurmeseVoice.collectAsState()
 
@@ -123,7 +126,7 @@ fun VoiceStudioScreen(
     ) {
         StudioTopBar(
             title = "Voice Studio",
-            subtitle = "Free On-Device Text-to-Speech & WAV Export",
+            subtitle = "Free Burmese AI Voice & MP3 Export",
             onBack = { ttsEngine.stop(); onBack() }
         )
 
@@ -140,7 +143,7 @@ fun VoiceStudioScreen(
                         Icon(Icons.Filled.Mic, contentDescription = null, tint = CardInkDark, modifier = Modifier.size(26.dp))
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("Android Local TTS Engine", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = CardInkDark)
+                            Text("Free Burmese AI Voice (No Voice Pack Needed)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = CardInkDark)
                             Text(statusMsg, style = MaterialTheme.typography.bodySmall, color = CardInkDark.copy(alpha = 0.78f))
                         }
                     }
@@ -149,12 +152,29 @@ fun VoiceStudioScreen(
                             onClick = {
                                 runCatching { context.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS")) }
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, CardInkDark.copy(alpha = 0.4f))
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CardInkDark.copy(alpha = 0.25f)),
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Text("Install / Open Burmese TTS Settings", color = CardInkDark, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                            Text("Optional: Android Offline TTS Settings", color = CardInkDark.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall)
                         }
                     }
+                }
+            }
+
+            Text("Burmese AI Voice", style = MaterialTheme.typography.titleSmall, color = StudioInk)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BurmeseVoiceOption.entries.forEach { option ->
+                    FilterChip(
+                        selected = selectedVoice == option,
+                        onClick = { ttsEngine.selectVoice(option) },
+                        label = { Text(option.shortLabel) },
+                        modifier = Modifier.testTag("voice_option_${option.name.lowercase()}"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudioLime,
+                            selectedLabelColor = StudioOnLime
+                        )
+                    )
                 }
             }
 
@@ -212,25 +232,36 @@ fun VoiceStudioScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
-                        if (isSpeaking) ttsEngine.stop() else ttsEngine.speak(script, pitch, rate)
+                        if (isSpeaking || isSynthesizing) ttsEngine.stop() else ttsEngine.speak(script, pitch, rate, selectedVoice)
                     },
                     modifier = Modifier.weight(1f).height(50.dp).testTag("voice_preview_button"),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StudioLime, contentColor = StudioOnLime)
                 ) {
-                    Icon(if (isSpeaking) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isSpeaking) "Stop" else "Preview Voice")
+                    if (isSynthesizing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = StudioOnLime
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Loading...")
+                    } else {
+                        Icon(if (isSpeaking) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isSpeaking) "Stop" else "Preview Voice")
+                    }
                 }
                 OutlinedButton(
                     onClick = onExportWav,
+                    enabled = !isSynthesizing,
                     modifier = Modifier.weight(1f).height(50.dp).testTag("voice_export_wav_button"),
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, StudioOutline)
                 ) {
                     Icon(Icons.Filled.Download, contentDescription = null, tint = StudioInk)
                     Spacer(Modifier.width(6.dp))
-                    Text("Save WAV", color = StudioInk)
+                    Text("Save MP3", color = StudioInk)
                 }
             }
         }

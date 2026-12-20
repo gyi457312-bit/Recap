@@ -330,11 +330,13 @@ fun AiEngineScreen(
                         Text("On-Device Engine Status", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = StudioInk)
                     }
                     StatusLine("Available Phone Storage", MediaEngine.getAvailableStorageGb(), true)
+                    StatusLine("Video Subtitle OCR (ZH + EN)", "Ready (ML Kit Offline)", true)
+                    StatusLine("Free Burmese AI Voice", "Ready (Nilar · Thiha · MP3)", true)
                     StatusLine("MediaExtractor / MediaMuxer", "Ready (Lossless Split)", true)
                     StatusLine(
-                        "Burmese (my-MM) TTS Voice",
-                        if (hasBurmeseTts) "Installed ✓" else "Voice pack needed",
-                        hasBurmeseTts
+                        "Local my-MM TTS (Optional)",
+                        if (hasBurmeseTts) "Installed ✓" else "Optional offline backup",
+                        true
                     )
                     StatusLine("Room SQLite Local Database", "Ready (Offline Projects)", true)
                     StatusLine("SRT / Cover PNG Renderer", "Ready (MediaStore Export)", true)
@@ -347,11 +349,11 @@ fun AiEngineScreen(
                             },
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, StudioLime)
+                            border = BorderStroke(1.dp, StudioOutline)
                         ) {
-                            Icon(Icons.Filled.RecordVoiceOver, contentDescription = null, tint = StudioLime, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.RecordVoiceOver, contentDescription = null, tint = StudioInkMuted, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Open Android TTS Settings (Burmese)", color = StudioLime)
+                            Text("Optional: Open Android TTS Settings", color = StudioInkMuted)
                         }
                     }
                 }

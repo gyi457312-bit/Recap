@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -36,6 +38,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AiSettings
 import com.example.data.model.VideoMetadataInfo
+import com.example.media.BurmeseVoiceOption
 import com.example.media.SrtUtils
 import com.example.media.TtsVoiceEngine
 import com.example.ui.components.FirebaseNoticeBanner
@@ -522,6 +528,8 @@ fun AutoVoiceScreen(
 ) {
     BackHandler { ttsEngine.stop(); onBack() }
     val isSpeaking by ttsEngine.isSpeaking.collectAsState()
+    val isSynthesizing by ttsEngine.isSynthesizing.collectAsState()
+    val selectedVoice by ttsEngine.selectedVoice.collectAsState()
     val pulse by rememberInfiniteTransition(label = "voice_wave").animateFloat(
         initialValue = 0.25f,
         targetValue = 1.0f,
@@ -567,7 +575,7 @@ fun AutoVoiceScreen(
                             Icon(Icons.Filled.Mic, contentDescription = null, tint = CardInkDark, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "မြန်မာအသံထုတ်ခြင်း (Local TTS)",
+                                text = "မြန်မာ AI အသံထုတ်ခြင်း (Free)",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = CardInkDark
                             )
@@ -581,7 +589,7 @@ fun AutoVoiceScreen(
                     Spacer(Modifier.height(12.dp))
                     WaveformVisualizer(
                         peaks = waveformPeaks,
-                        progressFraction = if (isGenerating || isSpeaking) pulse else (progress / 100f),
+                        progressFraction = if (isGenerating || isSpeaking || isSynthesizing) pulse else (progress / 100f),
                         activeColor = CardInkDark,
                         inactiveColor = CardInkDark.copy(alpha = 0.25f)
                     )
@@ -601,6 +609,26 @@ fun AutoVoiceScreen(
                 }
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BurmeseVoiceOption.entries.forEach { option ->
+                    FilterChip(
+                        selected = selectedVoice == option,
+                        onClick = { ttsEngine.selectVoice(option) },
+                        label = { Text(option.shortLabel) },
+                        modifier = Modifier.testTag("auto_voice_option_${option.name.lowercase()}"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudioLime,
+                            selectedLabelColor = StudioOnLime
+                        )
+                    )
+                }
+            }
+
             Text(
                 text = "Generated Script (ပြင်ဆင်နိုင်သည်)",
                 style = MaterialTheme.typography.titleSmall,
@@ -614,8 +642,9 @@ fun AutoVoiceScreen(
             )
 
             if (!savedPath.isNullOrBlank()) {
+                val labelPrefix = if (savedPath.endsWith(".wav", ignoreCase = true)) "WAV saved:" else "MP3 saved:"
                 Text(
-                    text = "WAV saved: $savedPath",
+                    text = "$labelPrefix $savedPath",
                     style = MaterialTheme.typography.labelSmall,
                     color = StudioLime
                 )
@@ -627,23 +656,33 @@ fun AutoVoiceScreen(
             ) {
                 OutlinedButton(
                     onClick = {
-                        if (isSpeaking) ttsEngine.stop() else ttsEngine.speak(script, pitch, rate)
+                        if (isSpeaking || isSynthesizing) ttsEngine.stop() else ttsEngine.speak(script, pitch, rate, selectedVoice)
                     },
                     modifier = Modifier.weight(1f).height(48.dp).testTag("auto_voice_preview_button"),
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, StudioLime)
                 ) {
-                    Icon(
-                        imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = StudioLime
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isSpeaking) "Stop" else "နားဆင်မယ်", color = StudioLime)
+                    if (isSynthesizing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = StudioLime
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Loading...", color = StudioLime)
+                    } else {
+                        Icon(
+                            imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = StudioLime
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isSpeaking) "Stop" else "နားဆင်မယ်", color = StudioLime)
+                    }
                 }
                 OutlinedButton(
                     onClick = onRegenerateVoice,
-                    enabled = !isGenerating,
+                    enabled = !isGenerating && !isSynthesizing,
                     modifier = Modifier.weight(1f).height(48.dp).testTag("auto_voice_regen_button"),
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, StudioOutline)

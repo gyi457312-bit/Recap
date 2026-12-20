@@ -33,6 +33,7 @@ import com.example.data.model.VideoMetadataInfo
 import com.example.data.model.VisualSettings
 import com.example.media.MediaEngine
 import com.example.media.SrtUtils
+import com.example.media.SubtitleOcrEngine
 import com.example.media.TtsVoiceEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -357,39 +358,88 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun startTranscriptPipeline(autoContinueToTranslate: Boolean) {
         pipelineJob?.cancel()
         navigateTo(ScreenRoute.TRANSCRIPT)
+        val ctx = getApplication<Application>()
+        val meta = _uiState.value.videoMeta
+        val realVideoUri = meta.uriString?.takeIf { it.startsWith("content://") }?.toUri()
+
         pipelineJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     processing = ProcessingState(
                         percent = 0,
-                        stageLabel = "Extracting audio waveform",
+                        stageLabel = if (realVideoUri != null) "Scanning real video subtitles..." else "Preparing demo transcript...",
                         isRunning = true,
-                        statusDetail = "On-device MediaExtractor & speech segmentation"
+                        statusDetail = if (realVideoUri != null) {
+                            "Checking embedded track + offline ML Kit Chinese/English OCR"
+                        } else {
+                            "Loading sample drama subtitle cues"
+                        }
                     )
                 )
             }
-            for (p in 4..100 step 6) {
-                delay(75)
+
+            val extractedSegments: List<SubtitleSegment> = if (realVideoUri != null) {
+                SubtitleOcrEngine.extractSubtitles(
+                    context = ctx,
+                    videoUri = realVideoUri,
+                    durationMs = meta.durationMs
+                ) { pct, status ->
+                    _uiState.update { st ->
+                        st.copy(
+                            processing = st.processing.copy(
+                                percent = pct.coerceIn(0, 100),
+                                elapsedSeconds = (pct / 6) + 1,
+                                statusDetail = status
+                            )
+                        )
+                    }
+                }
+            } else {
+                for (p in 10..100 step 15) {
+                    delay(80)
+                    _uiState.update { st ->
+                        st.copy(
+                            processing = st.processing.copy(
+                                percent = p.coerceAtMost(100),
+                                elapsedSeconds = (p / 25) + 1,
+                                statusDetail = "Preparing demo drama lines..."
+                            )
+                        )
+                    }
+                }
+                defaultSampleSegments()
+            }
+
+            if (extractedSegments.isNotEmpty()) {
                 _uiState.update { st ->
                     st.copy(
+                        segments = extractedSegments,
                         processing = st.processing.copy(
-                            percent = p.coerceAtMost(100),
-                            elapsedSeconds = (p / 12) + 1,
-                            statusDetail = when {
-                                p < 35 -> "Scanning audio track..."
-                                p < 70 -> "Detecting speech intervals..."
-                                else -> "Finalizing subtitle timeline cues..."
-                            }
+                            percent = 100,
+                            isRunning = false,
+                            statusDetail = "Extracted ${extractedSegments.size} subtitle lines!"
                         )
                     )
                 }
-            }
-            _uiState.update { st ->
-                st.copy(processing = st.processing.copy(percent = 100, isRunning = false))
-            }
-            if (autoContinueToTranslate) {
-                startTranslationPipeline()
+                if (autoContinueToTranslate) {
+                    startTranslationPipeline()
+                } else {
+                    navigateTo(ScreenRoute.EDITOR)
+                }
             } else {
+                // Real video had no readable embedded/hardcoded text subtitles — be honest and let user import SRT or edit!
+                _uiState.update { st ->
+                    st.copy(
+                        segments = emptyList(),
+                        processing = st.processing.copy(
+                            percent = 100,
+                            isRunning = false,
+                            statusDetail = "ဒီဗီဒီယိုထဲမှာ စာတန်း (Subtitle) မတွေ့ပါ — SRT ဖိုင်ထည့်ပါ (သို့) Editor ထဲမှာ ကိုယ်တိုင်ထည့်ပါ။"
+                        ),
+                        toastMessage = "ဗီဒီယိုထဲ စာတန်းမတွေ့ပါ — SRT ဖိုင်ထည့်သုံးနိုင်ပါတယ်။"
+                    )
+                }
+                delay(700)
                 navigateTo(ScreenRoute.EDITOR)
             }
         }
@@ -484,7 +534,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     /**
      * Step 3 (Voice): Automatically merges the generated/translated Burmese script
-     * and synthesizes real local Burmese voiceover WAV via Android TextToSpeech.
+     * and synthesizes REAL Burmese AI Voice MP3 (Edge Neural Nilar/Thiha -> Cloud Burmese MP3).
      */
     fun startVoiceOverPipeline(autoOpenEditor: Boolean = false) {
         pipelineJob?.cancel()
@@ -494,54 +544,54 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             .joinToString("\n")
             .ifBlank { _uiState.value.voiceScript }
 
+        val activeVoice = ttsEngine.selectedVoice.value
         _uiState.update {
             it.copy(
                 voiceScript = combinedScript,
                 isGeneratingVoiceOver = true,
                 voiceOverProgress = 12,
-                voiceOverStatus = "Preparing Burmese script for local TTS voiceover..."
+                voiceOverStatus = "Free Burmese AI Voice (${activeVoice.shortLabel}) ဖြင့် အသံထုတ်နေသည်..."
             )
         }
         navigateTo(ScreenRoute.VOICE_GEN)
 
         pipelineJob = viewModelScope.launch {
-            delay(250)
+            delay(150)
             _uiState.update {
                 it.copy(
-                    voiceOverProgress = 42,
-                    voiceOverStatus = if (ttsEngine.hasBurmeseVoice.value) {
-                        "Synthesizing Burmese (my-MM) narration audio..."
-                    } else {
-                        "Synthesizing narration audio via device TTS..."
-                    }
+                    voiceOverProgress = 38,
+                    voiceOverStatus = "Synthesizing ${activeVoice.burmeseLabel} (phone voice pack မလိုပါ)..."
                 )
             }
             val fileBase = "MyaRecap_VO_${System.currentTimeMillis() / 1000}"
             var finished = false
             var outPath: String? = null
-            ttsEngine.exportWavToMusic(
+            var usedEngine: String? = null
+            ttsEngine.exportVoiceAudio(
                 text = combinedScript,
                 pitch = _uiState.value.voicePitch,
                 rate = _uiState.value.voiceRate,
-                fileBaseName = fileBase
-            ) { saved ->
+                fileBaseName = fileBase,
+                voiceOption = activeVoice
+            ) { saved, engineLabel ->
                 outPath = saved
+                usedEngine = engineLabel
                 finished = true
             }
 
-            // Wait smoothly up to ~30s for longer Burmese TTS WAV synthesis
+            // Wait smoothly up to ~35s for online Burmese AI MP3 synthesis
             var ticks = 0
-            while (!finished && ticks < 150) {
+            while (!finished && ticks < 175) {
                 delay(200)
                 ticks++
-                val nextPct = (42 + (ticks / 3)).coerceAtMost(94)
+                val nextPct = (38 + (ticks / 3)).coerceAtMost(95)
                 _uiState.update { it.copy(voiceOverProgress = nextPct) }
             }
 
             val finalMsg = if (outPath != null) {
-                "မြန်မာအသံဖိုင် သိမ်းဆည်းပြီးပါပြီ: $outPath"
+                "မြန်မာ AI အသံဖိုင် သိမ်းဆည်းပြီးပါပြီ!\n$outPath (${usedEngine ?: "AI MP3"})"
             } else {
-                "Script အသင့်ဖြစ်ပါပြီ။ Preview Voice နှိပ်၍ တိုက်ရိုက်နားဆင်နိုင်သည် (WAV ထုတ်ရန် ဖုန်းထဲတွင် Burmese TTS Voice pack ထည့်သွင်းထားရန် လိုအပ်နိုင်ပါသည်)။"
+                "အသံဖိုင်ထုတ်မရသေးပါ — အင်တာနက် / VPN ဖွင့်ပြီး \"ပြန်ထုတ်မယ်\" သို့မဟုတ် \"နားဆင်မယ်\" ကို နှိပ်စမ်းပါ။"
             }
 
             _uiState.update {
@@ -550,7 +600,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     voiceOverProgress = 100,
                     voiceOverSavedPath = outPath,
                     voiceOverStatus = finalMsg,
-                    voiceExportMessage = outPath?.let { p -> "Saved to $p" }
+                    voiceExportMessage = outPath?.let { p -> "Saved MP3: $p (${usedEngine ?: "AI"})" }
+                        ?: "Internet / VPN စစ်ဆေးပြီး ပြန်ထုတ်ပေးပါ။"
                 )
             }
             if (autoOpenEditor) {
@@ -763,17 +814,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun exportVoiceWav() {
         val st = _uiState.value
-        _uiState.update { it.copy(voiceExportMessage = "Synthesizing WAV...") }
-        ttsEngine.exportWavToMusic(
+        val voice = ttsEngine.selectedVoice.value
+        _uiState.update { it.copy(voiceExportMessage = "Generating Burmese AI MP3 (${voice.shortLabel})...") }
+        ttsEngine.exportVoiceAudio(
             text = st.voiceScript,
             pitch = st.voicePitch,
             rate = st.voiceRate,
-            fileBaseName = "MyaRecap_Voice_${System.currentTimeMillis() / 1000}"
-        ) { savedPath ->
+            fileBaseName = "MyaRecap_Voice_${System.currentTimeMillis() / 1000}",
+            voiceOption = voice
+        ) { savedPath, engineLabel ->
             _uiState.update {
                 it.copy(
-                    voiceExportMessage = savedPath?.let { p -> "Saved to $p" }
-                        ?: "WAV export requires a working TTS voice pack on this device."
+                    voiceExportMessage = savedPath?.let { p -> "Saved MP3: $p (${engineLabel ?: "AI"})" }
+                        ?: "Internet / VPN ဖွင့်ပြီး ပြန်စမ်းပေးပါ။"
                 )
             }
         }

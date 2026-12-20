@@ -125,6 +125,8 @@ dependencies {
   // implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  // Bundled offline ML Kit OCR for reading Chinese + English hardcoded subtitles directly from video frames
+  implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
