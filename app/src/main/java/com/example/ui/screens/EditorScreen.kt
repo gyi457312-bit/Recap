@@ -158,17 +158,24 @@ fun EditorScreen(
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var showScriptTab by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var mediaPlayerRef by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
 
     val durationMs = videoMeta.durationMs.coerceAtLeast(10_000L)
     val videoUri = remember(videoMeta.uriString) {
         videoMeta.uriString?.takeIf { it.startsWith("content://") }?.toUri()
     }
 
-    // Advance playback timer for demo & subtitle sync
-    LaunchedEffect(isPlaying, durationMs, visual.speed) {
+    // Sync playback timer for demo preview OR read real position from VideoView
+    LaunchedEffect(isPlaying, durationMs, visual.speed, videoUri) {
         while (isPlaying) {
             delay(100)
-            currentPosMs = (currentPosMs + (100 * visual.speed).toLong()) % durationMs
+            val vv = videoViewRef
+            if (videoUri != null && vv != null && vv.isPlaying) {
+                currentPosMs = vv.currentPosition.toLong().coerceIn(0L, durationMs)
+            } else {
+                currentPosMs = (currentPosMs + (100 * visual.speed).toLong()) % durationMs
+            }
         }
     }
 
@@ -238,7 +245,7 @@ fun EditorScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.46f)
+                .weight(0.42f)
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -257,17 +264,40 @@ fun EditorScreen(
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
+                                videoViewRef = this
                                 setVideoURI(videoUri)
                                 setOnPreparedListener { mp ->
+                                    mediaPlayerRef = mp
                                     mp.isLooping = true
                                     val vol = if (visual.muteOriginalAudio) 0f else 1f
                                     mp.setVolume(vol, vol)
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                                        runCatching {
+                                            mp.playbackParams = mp.playbackParams.setSpeed(visual.speed.coerceIn(0.5f, 2.0f))
+                                        }
+                                    }
+                                    if (isPlaying) start()
                                 }
+                                setOnErrorListener { _, _, _ -> true }
                             }
                         },
                         update = { view ->
-                            if (isPlaying && !view.isPlaying) view.start()
-                            else if (!isPlaying && view.isPlaying) view.pause()
+                            videoViewRef = view
+                            mediaPlayerRef?.let { mp ->
+                                val vol = if (visual.muteOriginalAudio) 0f else 1f
+                                runCatching { mp.setVolume(vol, vol) }
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                                    runCatching {
+                                        if (kotlin.math.abs(mp.playbackParams.speed - visual.speed) > 0.05f) {
+                                            mp.playbackParams = mp.playbackParams.setSpeed(visual.speed.coerceIn(0.5f, 2.0f))
+                                        }
+                                    }
+                                }
+                            }
+                            runCatching {
+                                if (isPlaying && !view.isPlaying) view.start()
+                                else if (!isPlaying && view.isPlaying) view.pause()
+                            }
                         },
                         modifier = Modifier
                             .fillMaxSize()
@@ -341,38 +371,41 @@ fun EditorScreen(
                                 onSelectBlurIndex(idx)
                                 onSelectEditorTab(EditorToolTab.BLUR)
                             },
-                        contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.TopStart
                     ) {
                         if (isSelected) {
                             Text(
                                 text = "Blur ${idx + 1}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                color = StudioLime.copy(alpha = 0.9f)
+                                color = StudioLime.copy(alpha = 0.9f),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
                 }
 
-                // Burned-in Burmese Subtitle Overlay
+                // Burned-in Burmese Subtitle Overlay (proper lineHeight & padding so Burmese glyphs never clip!)
                 if (activeSubtitle != null) {
                     val displayText = activeSubtitle.translatedText.ifBlank { activeSubtitle.sourceText }
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 18.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.Black.copy(alpha = visual.subtitleBgOpacity))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 10.dp, vertical = 14.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = visual.subtitleBgOpacity.coerceIn(0.2f, 0.95f)))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = displayText,
                             color = StudioGold,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = visual.subtitleFontSizeSp.sp,
+                                fontSize = visual.subtitleFontSizeSp.coerceIn(11f, 22f).sp,
+                                lineHeight = (visual.subtitleFontSizeSp.coerceIn(11f, 22f) * 1.45f).sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             textAlign = TextAlign.Center,
-                            maxLines = 2
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -440,7 +473,11 @@ fun EditorScreen(
             )
             Slider(
                 value = (currentPosMs.toFloat() / durationMs).coerceIn(0f, 1f),
-                onValueChange = { frac -> currentPosMs = (frac * durationMs).toLong() },
+                onValueChange = { frac ->
+                    val target = (frac * durationMs).toLong()
+                    currentPosMs = target
+                    runCatching { videoViewRef?.seekTo(target.toInt()) }
+                },
                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 colors = SliderDefaults.colors(
                     thumbColor = StudioLime,
@@ -502,7 +539,7 @@ fun EditorScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.36f)
+                .weight(0.40f)
                 .padding(horizontal = 14.dp, vertical = 4.dp)
         ) {
             if (showScriptTab) {
@@ -903,12 +940,15 @@ private fun LabeledSlider(
     range: ClosedFloatingPointRange<Float> = 0f..1f,
     onValueChange: (Float) -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().height(36.dp)
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = StudioInkMuted,
-            modifier = Modifier.width(86.dp)
+            modifier = Modifier.width(82.dp)
         )
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -926,7 +966,7 @@ private fun LabeledSlider(
             text = pct,
             style = MaterialTheme.typography.labelSmall,
             color = StudioInk,
-            modifier = Modifier.width(44.dp),
+            modifier = Modifier.width(42.dp),
             textAlign = TextAlign.End
         )
     }

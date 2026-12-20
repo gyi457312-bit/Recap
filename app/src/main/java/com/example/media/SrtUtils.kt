@@ -96,9 +96,11 @@ object SrtUtils {
     }
 
     fun readTextFromUri(context: Context, uri: Uri): String {
-        return context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-            it.readText()
-        }.orEmpty()
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            }.orEmpty()
+        }.getOrDefault("")
     }
 
     private fun toMillis(h: Long, m: Long, s: Long, ms: Long): Long =

@@ -293,7 +293,7 @@ fun ExportResultScreen(
 
             if (result.isNoticeSampleAi) {
                 FirebaseNoticeBanner(
-                    text = "Caption & hashtags were generated from a local template. Enable Firebase for live Gemini AI copywriting, or connect a local Ollama/LM Studio server in AI Engine."
+                    text = "Caption & hashtags were generated from a local template (free AI server unreachable/offline). Check internet/VPN and retry from AI Engine or Caption Studio."
                 )
             }
 

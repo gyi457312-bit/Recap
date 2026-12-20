@@ -29,7 +29,7 @@ class SettingsDataStore(private val context: Context) {
     val settingsFlow: Flow<AiSettings> = context.studioDataStore.data.map { prefs ->
         val mode = prefs[Keys.AI_MODE]?.let { name ->
             AiEngineMode.entries.find { it.name == name }
-        } ?: AiEngineMode.LOCAL_GLOSSARY
+        } ?: AiEngineMode.FREE_CLOUD
         val aspect = prefs[Keys.DEFAULT_ASPECT]?.let { name ->
             AspectRatioOption.entries.find { it.name == name }
         } ?: AspectRatioOption.RATIO_9_16

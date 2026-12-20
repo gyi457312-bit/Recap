@@ -212,17 +212,22 @@ object MediaEngine {
                 val outCache = File(context.cacheDir, "myarecap_part_${part + 1}.mp4")
                 if (outCache.exists()) outCache.delete()
 
-                remuxRange(tempFile, outCache, startUs, endUs)
-
-                val fileName = "MyaRecap_${baseStamp}_part${part + 1}.mp4"
-                val uri = saveFileToMediaStore(
-                    context = context,
-                    sourceFile = outCache,
-                    displayName = fileName,
-                    mimeType = "video/mp4",
-                    relativePath = "${Environment.DIRECTORY_MOVIES}/MyaRecap"
-                )
-                if (uri != null) savedNames.add(fileName)
+                val wroteOk = try {
+                    remuxRange(tempFile, outCache, startUs, endUs)
+                } catch (_: Exception) {
+                    false
+                }
+                if (wroteOk && outCache.exists() && outCache.length() > 0L) {
+                    val fileName = "MyaRecap_${baseStamp}_part${part + 1}.mp4"
+                    val uri = saveFileToMediaStore(
+                        context = context,
+                        sourceFile = outCache,
+                        displayName = fileName,
+                        mimeType = "video/mp4",
+                        relativePath = "${Environment.DIRECTORY_MOVIES}/MyaRecap"
+                    )
+                    if (uri != null) savedNames.add(fileName)
+                }
                 outCache.delete()
             }
             onProgress(1f, "Completed ${savedNames.size} clips")
@@ -488,11 +493,12 @@ object MediaEngine {
         return codecFlags
     }
 
-    private fun remuxRange(sourceFile: File, outputFile: File, startUs: Long, endUs: Long) {
+    private fun remuxRange(sourceFile: File, outputFile: File, startUs: Long, endUs: Long): Boolean {
         val extractor = MediaExtractor()
         extractor.setDataSource(sourceFile.absolutePath)
         val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val trackMap = mutableMapOf<Int, Int>()
+        var wroteAny = false
         try {
             for (i in 0 until extractor.trackCount) {
                 val fmt = extractor.getTrackFormat(i)
@@ -502,6 +508,7 @@ object MediaEngine {
                     trackMap[i] = muxer.addTrack(fmt)
                 }
             }
+            if (trackMap.isEmpty()) return false
             muxer.start()
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             val buffer = ByteBuffer.allocate(1024 * 1024)
@@ -519,10 +526,12 @@ object MediaEngine {
                     info.presentationTimeUs = (sampleTime - startUs).coerceAtLeast(0L)
                     info.flags = mapSampleFlagsToCodecFlags(extractor.sampleFlags)
                     muxer.writeSampleData(dstTrack, buffer, info)
+                    wroteAny = true
                 }
                 extractor.advance()
             }
-            muxer.stop()
+            if (wroteAny) muxer.stop()
+            return wroteAny
         } finally {
             try {
                 extractor.release()
@@ -614,23 +623,27 @@ object MediaEngine {
     }
 
     fun shareText(context: Context, text: String, chooserTitle: String = "Share caption") {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
+        runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(Intent.createChooser(intent, chooserTitle))
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
     }
 
     fun shareSrtFile(context: Context, srtContent: String, fileName: String) {
-        val safeName = if (fileName.endsWith(".srt")) fileName else "$fileName.srt"
-        val file = File(context.cacheDir, safeName)
-        file.writeText(srtContent, Charsets.UTF_8)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/x-subrip"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching {
+            val safeName = if (fileName.endsWith(".srt")) fileName else "$fileName.srt"
+            val file = File(context.cacheDir, safeName)
+            file.writeText(srtContent, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/x-subrip"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share SRT File"))
         }
-        context.startActivity(Intent.createChooser(intent, "Share SRT File"))
     }
 }

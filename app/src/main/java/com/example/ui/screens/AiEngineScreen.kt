@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,20 +19,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,15 +44,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.FreeServerCheckResult
 import com.example.data.model.AiEngineMode
 import com.example.data.model.AiSettings
 import com.example.media.MediaEngine
-import com.example.ui.components.FirebaseNoticeBanner
+import com.example.media.TtsVoiceEngine
 import com.example.ui.components.PastelActionChip
 import com.example.ui.theme.CardInkDark
+import com.example.ui.theme.PastelAqua
+import com.example.ui.theme.PastelLavender
 import com.example.ui.theme.PastelLime
 import com.example.ui.theme.PastelMint
 import com.example.ui.theme.StudioBg
@@ -59,16 +69,29 @@ import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioSuccess
 import com.example.ui.theme.StudioSurface
 
+private val StatusErrorRed = Color(0xFFFF6B6B)
+
 @Composable
 fun AiEngineScreen(
     settings: AiSettings,
     testStatus: String?,
+    testIsError: Boolean,
     isTesting: Boolean,
+    freeServerResults: List<FreeServerCheckResult>,
+    isTestingFreeServers: Boolean,
+    ttsEngine: TtsVoiceEngine,
     onSaveSettings: (AiSettings) -> Unit,
-    onTestLocalServer: () -> Unit
+    onTestLocalServer: () -> Unit,
+    onTestFreeServers: () -> Unit
 ) {
+    val context = LocalContext.current
+    val hasBurmeseTts by ttsEngine.hasBurmeseVoice.collectAsState()
     var serverUrl by remember(settings.localServerUrl) { mutableStateOf(settings.localServerUrl) }
     var modelName by remember(settings.localModelName) { mutableStateOf(settings.localModelName) }
+
+    val urlLooksInvalid = serverUrl.trim().isNotEmpty() &&
+        !serverUrl.trim().startsWith("http://") &&
+        !serverUrl.trim().startsWith("https://")
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(StudioBg),
@@ -77,13 +100,95 @@ fun AiEngineScreen(
     ) {
         item {
             Text("AI Engine", style = MaterialTheme.typography.displaySmall, color = StudioInk)
-            Text("Free Local-First AI & On-Device Media Engines", style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
+            Text("Free Public AI Servers & On-Device Engines (API Key မလို)", style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
         }
 
+        // Built-in Free Cloud Servers Live Status & Test Card
         item {
-            FirebaseNoticeBanner(
-                text = "Gemini cloud AI in AI Studio requires Firebase setup (currently declined). You can run 100% locally using Offline Glossary or connect your own free local Ollama / LM Studio server on Wi-Fi below!"
-            )
+            Surface(
+                color = StudioSurface,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.5.dp, if (settings.mode == AiEngineMode.FREE_CLOUD) StudioLime else StudioOutline)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CloudDone, contentDescription = null, tint = StudioLime)
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Free Cloud Servers (Recommended)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = StudioInk
+                            )
+                            Text(
+                                "MyMemory · Lingva · Pollinations AI — အခမဲ့ အသုံးပြုနိုင်ပြီး Auto-fallback ပါဝင်ပါသည်။",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StudioInkMuted
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { onSaveSettings(settings.copy(mode = AiEngineMode.FREE_CLOUD)) },
+                            modifier = Modifier.weight(1f).testTag("use_free_cloud_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioLime, contentColor = StudioOnLime),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(if (settings.mode == AiEngineMode.FREE_CLOUD) "Active ✓" else "Use Free")
+                        }
+                        Button(
+                            onClick = onTestFreeServers,
+                            enabled = !isTestingFreeServers,
+                            modifier = Modifier.weight(1f).testTag("test_free_servers_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = PastelMint, contentColor = CardInkDark),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            if (isTestingFreeServers) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = CardInkDark)
+                            } else {
+                                Text("Test Servers")
+                            }
+                        }
+                    }
+
+                    if (freeServerResults.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            freeServerResults.forEach { res ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (res.ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = if (res.ok) StudioSuccess else StatusErrorRed,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Column {
+                                            Text(res.name, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = StudioInk)
+                                            Text(res.detail, style = MaterialTheme.typography.labelSmall, color = if (res.ok) StudioInkMuted else StatusErrorRed)
+                                        }
+                                    }
+                                    Text("${res.latencyMs}ms", style = MaterialTheme.typography.labelSmall, color = StudioInkMuted)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "\"Test Servers\" ကို နှိပ်ပြီး ဖုန်းအင်တာနက် / VPN ပေါ်မှာ မည်သည့် Free Server ချိတ်ဆက်ရသည်ကို စစ်ဆေးနိုင်ပါသည်။",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StudioInkMuted
+                        )
+                    }
+                }
+            }
         }
 
         // Engine Mode Selector
@@ -95,9 +200,16 @@ fun AiEngineScreen(
                 AiEngineMode.entries.forEach { mode ->
                     val selected = settings.mode == mode
                     val desc = when (mode) {
-                        AiEngineMode.LOCAL_GLOSSARY -> "Built-in offline Chinese/English → Burmese phrase glossary. Instant, zero internet required."
-                        AiEngineMode.LOCAL_LAN_LLM -> "Connect directly to your own free Ollama / LM Studio / LocalAI server (e.g. Qwen 2.5, Gemma 3, Llama)."
-                        AiEngineMode.SAMPLE_PREVIEW -> "Returns clearly labeled sample preview responses until Firebase AI Logic is enabled."
+                        AiEngineMode.FREE_CLOUD -> "ဖရီး Public Server ၃ ခု (MyMemory → Lingva → Pollinations AI) ကို အလိုအလျောက် ချိတ်ဆက်သုံးမည်။"
+                        AiEngineMode.LOCAL_GLOSSARY -> "အင်တာနက်မလိုဘဲ ဖုန်းထဲက အဘိဓာန်ဖြင့် ချက်ချင်း ဘာသာပြန်ပေးမည် (100% Offline)။"
+                        AiEngineMode.LOCAL_LAN_LLM -> "ကိုယ်ပိုင် PC / Termux တွင် ဖွင့်ထားသော Ollama / LM Studio server (http://192.168.x.x:11434/v1) ဖြင့် ချိတ်မည်။"
+                        AiEngineMode.SAMPLE_PREVIEW -> "စမ်းသပ်ကြည့်ရှုရန် အဆင်သင့် Template စာသားများ ထုတ်ပေးမည်။"
+                    }
+                    val chipColor = when (mode) {
+                        AiEngineMode.FREE_CLOUD -> PastelLime
+                        AiEngineMode.LOCAL_GLOSSARY -> PastelMint
+                        AiEngineMode.LOCAL_LAN_LLM -> PastelAqua
+                        AiEngineMode.SAMPLE_PREVIEW -> PastelLavender
                     }
                     Surface(
                         modifier = Modifier
@@ -122,10 +234,7 @@ fun AiEngineScreen(
                             Column(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(mode.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = StudioInk)
-                                    PastelActionChip(
-                                        text = mode.badge,
-                                        containerColor = if (mode == AiEngineMode.LOCAL_GLOSSARY) PastelMint else PastelLime
-                                    )
+                                    PastelActionChip(text = mode.badge, containerColor = chipColor)
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(desc, style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
@@ -136,7 +245,7 @@ fun AiEngineScreen(
             }
         }
 
-        // Local LAN Server Configuration (Ollama / LM Studio)
+        // Local LAN Server Configuration (Optional — PC / Termux only)
         item {
             Surface(
                 color = StudioSurface,
@@ -147,10 +256,10 @@ fun AiEngineScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Dns, contentDescription = null, tint = StudioLime)
                         Spacer(Modifier.width(8.dp))
-                        Text("Local AI Server Setup (Free · No API Key)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = StudioInk)
+                        Text("Optional: Own Ollama / LM Studio Server", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = StudioInk)
                     }
                     Text(
-                        "On your PC/Termux, run Ollama (e.g. `ollama run qwen2.5:7b` with `OLLAMA_HOST=0.0.0.0`) on the same Wi-Fi, then enter the URL below.",
+                        "PC/Termux မရှိရင် ဒီအပိုင်းကို ဖြည့်စရာမလိုပါ — အပေါ်က Free Cloud Servers ကိုပဲ ရွေးသုံးနိုင်ပါတယ်။",
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioInkMuted
                     )
@@ -158,6 +267,11 @@ fun AiEngineScreen(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
                         label = { Text("OpenAI-Compatible Base URL") },
+                        placeholder = { Text("http://192.168.1.10:11434/v1") },
+                        isError = urlLooksInvalid,
+                        supportingText = if (urlLooksInvalid) {
+                            { Text("http:// သို့မဟုတ် https:// ဖြင့် စတင်ထည့်ပေးပါ (ဥပမာ http://192.168.1.10:11434/v1)", color = StatusErrorRed) }
+                        } else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("local_ai_url_input")
                     )
@@ -192,7 +306,11 @@ fun AiEngineScreen(
                         }
                     }
                     if (!testStatus.isNullOrBlank()) {
-                        Text(testStatus, style = MaterialTheme.typography.bodySmall, color = StudioSuccess)
+                        Text(
+                            text = testStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (testIsError) StatusErrorRed else StudioSuccess
+                        )
                     }
                 }
             }
@@ -211,11 +329,31 @@ fun AiEngineScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("On-Device Engine Status", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = StudioInk)
                     }
-                    StatusLine("Available Phone Storage", MediaEngine.getAvailableStorageGb())
-                    StatusLine("MediaExtractor / MediaMuxer", "Ready (Lossless Split & Audio)")
-                    StatusLine("Android TTS Voice Engine", "Ready (Local WAV Export)")
-                    StatusLine("Room SQLite Local Database", "Ready (Offline Projects)")
-                    StatusLine("SRT / Cover PNG Renderer", "Ready (MediaStore Export)")
+                    StatusLine("Available Phone Storage", MediaEngine.getAvailableStorageGb(), true)
+                    StatusLine("MediaExtractor / MediaMuxer", "Ready (Lossless Split)", true)
+                    StatusLine(
+                        "Burmese (my-MM) TTS Voice",
+                        if (hasBurmeseTts) "Installed ✓" else "Voice pack needed",
+                        hasBurmeseTts
+                    )
+                    StatusLine("Room SQLite Local Database", "Ready (Offline Projects)", true)
+                    StatusLine("SRT / Cover PNG Renderer", "Ready (MediaStore Export)", true)
+                    if (!hasBurmeseTts) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, StudioLime)
+                        ) {
+                            Icon(Icons.Filled.RecordVoiceOver, contentDescription = null, tint = StudioLime, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open Android TTS Settings (Burmese)", color = StudioLime)
+                        }
+                    }
                 }
             }
         }
@@ -223,7 +361,7 @@ fun AiEngineScreen(
 }
 
 @Composable
-private fun StatusLine(label: String, value: String) {
+private fun StatusLine(label: String, value: String, ok: Boolean) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -231,9 +369,14 @@ private fun StatusLine(label: String, value: String) {
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StudioSuccess, modifier = Modifier.size(14.dp))
+            Icon(
+                imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                tint = if (ok) StudioSuccess else StatusErrorRed,
+                modifier = Modifier.size(14.dp)
+            )
             Spacer(Modifier.width(4.dp))
-            Text(value, style = MaterialTheme.typography.labelSmall, color = StudioInk)
+            Text(value, style = MaterialTheme.typography.labelSmall, color = if (ok) StudioInk else StatusErrorRed)
         }
     }
 }

@@ -63,14 +63,23 @@ class TtsVoiceEngine(private val context: Context) {
     }
 
     fun speak(text: String, pitch: Float = 1.0f, rate: Float = 1.0f) {
-        if (!_isReady.value || text.isBlank()) return
-        tts?.setPitch(pitch.coerceIn(0.6f, 1.8f))
-        tts?.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "myarecap_preview")
+        if (text.isBlank()) return
+        if (!_isReady.value) {
+            _statusMessage.value = "TTS engine is still loading — please wait a second and tap again."
+            return
+        }
+        runCatching {
+            tts?.setPitch(pitch.coerceIn(0.6f, 1.8f))
+            tts?.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "myarecap_preview")
+        }.onFailure {
+            _isSpeaking.value = false
+            _statusMessage.value = "Could not start TTS playback on this device."
+        }
     }
 
     fun stop() {
-        tts?.stop()
+        runCatching { tts?.stop() }
         _isSpeaking.value = false
     }
 

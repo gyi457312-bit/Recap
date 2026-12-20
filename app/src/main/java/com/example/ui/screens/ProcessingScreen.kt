@@ -270,6 +270,8 @@ fun AutoTranslateScreen(
     aiSettings: AiSettings,
     waveformPeaks: List<Float>,
     processing: ProcessingState,
+    onRetryFreeCloud: () -> Unit,
+    onOpenAiEngine: () -> Unit,
     onStop: () -> Unit
 ) {
     BackHandler { onStop() }
@@ -436,9 +438,58 @@ fun AutoTranslateScreen(
             }
         }
 
-        FirebaseNoticeBanner(
-            text = "Cloud Gemini AI requires Firebase. Currently using ${aiSettings.mode.label} — switch to a local Ollama/LM Studio server in the AI Engine tab for unlimited local LLM translation."
-        )
+        if (processing.hasError && !processing.errorMessage.isNullOrBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF3A1A1D),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Color(0xFFFF6B6B).copy(alpha = 0.7f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Server ချိတ်ဆက်မှု အမှား",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFFF8A8A)
+                    )
+                    Text(
+                        text = processing.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioInk
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = onRetryFreeCloud,
+                            modifier = Modifier.weight(1f).testTag("retry_free_cloud_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioLime, contentColor = StudioOnLime),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Free Server နဲ့ပြန်လုပ်", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenAiEngine,
+                            modifier = Modifier.weight(1f).testTag("open_ai_engine_error_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, StudioLime)
+                        ) {
+                            Text("AI Engine", color = StudioLime, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            FirebaseNoticeBanner(
+                text = when (aiSettings.mode) {
+                    com.example.data.model.AiEngineMode.FREE_CLOUD ->
+                        "Free Cloud Servers ချိတ်ဆက်ထားသည် (MyMemory → Lingva → Pollinations AI) — API Key မလို၊ Offline ဖြစ်လျှင် Local Glossary သို့ အလိုအလျောက် ပြောင်းပေးမည်။"
+                    com.example.data.model.AiEngineMode.LOCAL_GLOSSARY ->
+                        "Offline Glossary (100% Local) ဖြင့် ဘာသာပြန်နေသည် — Internet မလိုပါ။"
+                    com.example.data.model.AiEngineMode.LOCAL_LAN_LLM ->
+                        "Local AI Server (${aiSettings.localServerUrl}) ဖြင့် ချိတ်ဆက်နေသည်။ PC/Termux မရှိရင် AI Engine tab မှာ Free Cloud Servers သို့ ပြောင်းပါ။"
+                    com.example.data.model.AiEngineMode.SAMPLE_PREVIEW ->
+                        "Sample Template Preview ဖြင့် ပြသနေသည် — တကယ့်ဘာသာပြန်ရန် AI Engine တွင် Free Cloud Servers ကို ရွေးပါ။"
+                }
+            )
+        }
 
         Spacer(Modifier.weight(1f))
 
@@ -448,7 +499,7 @@ fun AutoTranslateScreen(
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = StudioSurfaceHigh, contentColor = StudioInk)
         ) {
-            Text("Auto ရပ်မယ်", style = MaterialTheme.typography.labelLarge)
+            Text(if (processing.hasError) "Editor သို့ သွားမယ်" else "Auto ရပ်မယ်", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

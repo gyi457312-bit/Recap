@@ -109,8 +109,10 @@ fun VoiceStudioScreen(
     onBack: () -> Unit
 ) {
     BackHandler { ttsEngine.stop(); onBack() }
+    val context = LocalContext.current
     val isSpeaking by ttsEngine.isSpeaking.collectAsState()
     val statusMsg by ttsEngine.statusMessage.collectAsState()
+    val hasBurmese by ttsEngine.hasBurmeseVoice.collectAsState()
 
     Column(
         modifier = Modifier
@@ -133,12 +135,25 @@ fun VoiceStudioScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(color = PastelLavender, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Mic, contentDescription = null, tint = CardInkDark, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Android Local TTS Engine", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = CardInkDark)
-                        Text(statusMsg, style = MaterialTheme.typography.bodySmall, color = CardInkDark.copy(alpha = 0.78f))
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Mic, contentDescription = null, tint = CardInkDark, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Android Local TTS Engine", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = CardInkDark)
+                            Text(statusMsg, style = MaterialTheme.typography.bodySmall, color = CardInkDark.copy(alpha = 0.78f))
+                        }
+                    }
+                    if (!hasBurmese) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { context.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS")) }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, CardInkDark.copy(alpha = 0.4f))
+                        ) {
+                            Text("Install / Open Burmese TTS Settings", color = CardInkDark, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                        }
                     }
                 }
             }
@@ -281,7 +296,7 @@ fun SrtTranslatorScreen(
             }
 
             FirebaseNoticeBanner(
-                text = "Using ${aiSettings.mode.label}. Enable Firebase for live Gemini translation, or connect Ollama/LM Studio locally in AI Engine."
+                text = "Active Engine: ${aiSettings.mode.label} — Free Cloud Servers (MyMemory · Lingva · Pollinations) ကို API Key မလိုဘဲ တိုက်ရိုက်သုံးနိုင်ပါသည်။"
             )
 
             LazyColumn(
@@ -435,7 +450,9 @@ fun LongRecapScreen(
                 }
             }
 
-            FirebaseNoticeBanner()
+            FirebaseNoticeBanner(
+                text = "Active Engine: ${aiSettings.mode.label} — Pollinations Free AI Server ဖြင့် မြန်မာ Recap Script ထုတ်ပေးမည် (Offline ဖြစ်လျှင် Template ပြောင်းပေးမည်)။"
+            )
 
             if (outputScript.isNotBlank()) {
                 Surface(
@@ -610,7 +627,9 @@ fun CaptionStudioScreen(
                 Text(if (loading) "Generating..." else "Generate Caption & Tags")
             }
 
-            FirebaseNoticeBanner()
+            FirebaseNoticeBanner(
+                text = "Pollinations Free AI Server ဖြင့် Caption & Hashtags ထုတ်ပေးမည် (Offline ဖြစ်လျှင် Local Template အလိုအလျောက် ပြောင်းပေးမည်)။"
+            )
 
             if (caption.isNotBlank()) {
                 Surface(color = StudioSurface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, StudioOutline)) {

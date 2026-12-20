@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.ai.AiRepository
 import com.example.data.ai.AiResponse
+import com.example.data.ai.FreeServerCheckResult
 import com.example.data.ai.MyanmarOfflineGlossary
 import com.example.data.ai.StudioAiRepository
 import com.example.data.local.MyaRecapDatabase
@@ -52,7 +53,9 @@ data class ProcessingState(
     val isRunning: Boolean = false,
     val statusDetail: String = "Ready",
     val lastEngineLabel: String = "",
-    val showFirebaseNotice: Boolean = false
+    val showFirebaseNotice: Boolean = false,
+    val hasError: Boolean = false,
+    val errorMessage: String? = null
 )
 
 data class SplitToolState(
@@ -103,7 +106,10 @@ data class StudioUiState(
     val captionLoading: Boolean = false,
     val audioExtractStatus: String? = null,
     val aiTestStatus: String? = null,
+    val aiTestIsError: Boolean = false,
     val isTestingAi: Boolean = false,
+    val freeServerResults: List<FreeServerCheckResult> = emptyList(),
+    val isTestingFreeServers: Boolean = false,
     val toastMessage: String? = null
 ) {
     val currentRoute: ScreenRoute get() = routeStack.lastOrNull() ?: ScreenRoute.MAIN
@@ -236,16 +242,39 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun testLocalAiServer() {
         val cfg = aiSettings.value
         viewModelScope.launch {
-            _uiState.update { it.copy(isTestingAi = true, aiTestStatus = "Testing connection...") }
+            _uiState.update { it.copy(isTestingAi = true, aiTestIsError = false, aiTestStatus = "Testing connection...") }
             when (val res = aiRepository.testLocalServer(cfg.localServerUrl, cfg.localModelName)) {
                 is AiResponse.Success -> _uiState.update {
-                    it.copy(isTestingAi = false, aiTestStatus = res.data)
+                    it.copy(isTestingAi = false, aiTestIsError = false, aiTestStatus = res.data)
                 }
 
                 is AiResponse.Error -> _uiState.update {
-                    it.copy(isTestingAi = false, aiTestStatus = res.message)
+                    it.copy(isTestingAi = false, aiTestIsError = true, aiTestStatus = res.message)
                 }
             }
+        }
+    }
+
+    fun testFreeServers() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTestingFreeServers = true) }
+            val results = aiRepository.testFreeServers()
+            val okCount = results.count { it.ok }
+            _uiState.update {
+                it.copy(
+                    isTestingFreeServers = false,
+                    freeServerResults = results,
+                    toastMessage = "$okCount/${results.size} free servers online!"
+                )
+            }
+        }
+    }
+
+    fun retryWithFreeCloud() {
+        viewModelScope.launch {
+            val updated = aiSettings.value.copy(mode = AiEngineMode.FREE_CLOUD)
+            settingsStore.updateSettings(updated)
+            startTranslationPipeline(overrideMode = AiEngineMode.FREE_CLOUD)
         }
     }
 
@@ -366,12 +395,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun startTranslationPipeline() {
+    fun startTranslationPipeline(overrideMode: AiEngineMode? = null) {
         pipelineJob?.cancel()
         navigateTo(ScreenRoute.TRANSLATE)
         pipelineJob = viewModelScope.launch {
             val currentSegments = _uiState.value.segments.ifEmpty { defaultSampleSegments() }
-            val cfg = aiSettings.value
+            val cfg = overrideMode?.let { aiSettings.value.copy(mode = it) } ?: aiSettings.value
             _uiState.update {
                 it.copy(
                     processing = ProcessingState(
@@ -380,7 +409,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         doneCount = 0,
                         remainingCount = currentSegments.size,
                         isRunning = true,
-                        statusDetail = "Running via ${cfg.mode.label}"
+                        statusDetail = "Running via ${cfg.mode.label}",
+                        hasError = false,
+                        errorMessage = null
                     )
                 )
             }
@@ -407,8 +438,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                                 percent = 100,
                                 isRunning = false,
                                 lastEngineLabel = result.engineLabel,
-                                showFirebaseNotice = result.isPlaceholderNotice
-                            )
+                                showFirebaseNotice = result.isPlaceholderNotice,
+                                hasError = false,
+                                errorMessage = null
+                            ),
+                            toastMessage = result.engineLabel
                         )
                     }
                     persistCurrentProject("Translated")
@@ -425,7 +459,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         st.copy(
                             processing = st.processing.copy(
                                 isRunning = false,
-                                statusDetail = result.message
+                                statusDetail = result.message,
+                                hasError = true,
+                                errorMessage = result.message
                             ),
                             toastMessage = result.message
                         )
@@ -493,12 +529,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 finished = true
             }
 
-            // Wait smoothly up to ~4s for TTS synthesis callback while animating progress
+            // Wait smoothly up to ~30s for longer Burmese TTS WAV synthesis
             var ticks = 0
-            while (!finished && ticks < 20) {
+            while (!finished && ticks < 150) {
                 delay(200)
                 ticks++
-                val nextPct = (42 + ticks * 2).coerceAtMost(92)
+                val nextPct = (42 + (ticks / 3)).coerceAtMost(94)
                 _uiState.update { it.copy(voiceOverProgress = nextPct) }
             }
 

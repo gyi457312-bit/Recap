@@ -118,9 +118,10 @@ enum class ScreenRoute {
 }
 
 enum class AiEngineMode(val label: String, val badge: String) {
-    SAMPLE_PREVIEW("Sample AI Preview", "Firebase Needed"),
+    FREE_CLOUD("Free Cloud Servers", "FREE · Live"),
     LOCAL_GLOSSARY("Offline Glossary", "100% Local"),
-    LOCAL_LAN_LLM("Local AI Server", "Ollama / LAN")
+    LOCAL_LAN_LLM("Local AI Server", "Ollama / LAN"),
+    SAMPLE_PREVIEW("Sample AI Preview", "Template")
 }
 
 @JsonClass(generateAdapter = true)
@@ -226,7 +227,7 @@ data class VideoMetadataInfo(
 )
 
 data class AiSettings(
-    val mode: AiEngineMode = AiEngineMode.LOCAL_GLOSSARY,
+    val mode: AiEngineMode = AiEngineMode.FREE_CLOUD,
     val localServerUrl: String = "http://192.168.1.10:11434/v1",
     val localModelName: String = "qwen2.5:7b",
     val oneTapAuto: Boolean = true,
