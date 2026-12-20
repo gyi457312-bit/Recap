@@ -276,7 +276,11 @@ fun EditorScreen(
                                             mp.playbackParams = mp.playbackParams.setSpeed(visual.speed.coerceIn(0.5f, 2.0f))
                                         }
                                     }
-                                    if (isPlaying) start()
+                                    if (isPlaying) {
+                                        start()
+                                    } else {
+                                        runCatching { seekTo(1) }
+                                    }
                                 }
                                 setOnErrorListener { _, _, _ -> true }
                             }

@@ -136,10 +136,10 @@ data class SubtitleSegment(
 @JsonClass(generateAdapter = true)
 data class BlurBox(
     val id: Int,
-    val xFraction: Float = 0.08f,
-    val yFraction: Float = 0.78f,
-    val widthFraction: Float = 0.84f,
-    val heightFraction: Float = 0.11f,
+    val xFraction: Float = 0.06f,
+    val yFraction: Float = 0.74f,
+    val widthFraction: Float = 0.88f,
+    val heightFraction: Float = 0.16f,
     val strength: Float = 0.85f,
     val opacity: Float = 0.90f,
     val cornerRadius: Float = 0.35f,
